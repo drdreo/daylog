@@ -291,44 +291,48 @@ func (w *Worker) Once(ctx context.Context, dryRun bool) (Result, error) {
 			res.Preview = append(res.Preview, out.Actions...)
 			continue
 		}
-		plan := w.makePlan("live", in, out, claimID)
-		for _, op := range plan.Operations {
-			if op.Event != nil {
-				if err := op.Event.Validate(); err != nil {
-					return res, err
-				}
-				current := map[string]event.Entry{}
-				for _, e := range in.Outcomes {
-					current[e.ID] = e
-				}
-				if err := event.CheckTargets(*op.Event, current); err != nil {
-					return res, err
-				}
-			}
-		}
-		// No event can be appended until the entire validated plan is durable.
-		if err := durable.JSON(w.planPath(plan.ID), plan); err != nil {
-			return res, err
-		}
-		for _, it := range group {
-			r := it.Receipt
-			r.PlanID = plan.ID
-			r.InputHash = plan.InputHash
-			r.Model = plan.Model
-			r.Policy = PolicyVersion
-			r.Evidence = it.Candidate.Evidence
-			if err := w.Queue.SaveReceipt(r); err != nil {
-				return res, err
-			}
-		}
-		res.Plans++
-		n, err := w.apply(&plan)
-		res.Events += n
-		if err != nil {
+		if err := w.commitOutput(in, out, claimID, group, &res); err != nil {
 			return res, err
 		}
 	}
 	return res, runErr
+}
+
+func (w *Worker) commitOutput(in Input, out Output, claimID string, group []capture.Item, res *Result) error {
+	plan := w.makePlan("live", in, out, claimID)
+	for _, op := range plan.Operations {
+		if op.Event != nil {
+			if err := op.Event.Validate(); err != nil {
+				return err
+			}
+			current := map[string]event.Entry{}
+			for _, e := range in.Outcomes {
+				current[e.ID] = e
+			}
+			if err := event.CheckTargets(*op.Event, current); err != nil {
+				return err
+			}
+		}
+	}
+	// No event can be appended until the entire validated plan is durable.
+	if err := durable.JSON(w.planPath(plan.ID), plan); err != nil {
+		return err
+	}
+	for _, it := range group {
+		r := it.Receipt
+		r.PlanID = plan.ID
+		r.InputHash = plan.InputHash
+		r.Model = plan.Model
+		r.Policy = PolicyVersion
+		r.Evidence = it.Candidate.Evidence
+		if err := w.Queue.SaveReceipt(r); err != nil {
+			return err
+		}
+	}
+	res.Plans++
+	n, err := w.apply(&plan)
+	res.Events += n
+	return err
 }
 func (w *Worker) input(group []capture.Item) (Input, error) {
 	in := Input{Version: Version, Policy: PolicyVersion, Candidates: []capture.Candidate{}, Evidence: []capture.Evidence{}, Outcomes: []event.Entry{}, EditableTargets: []event.Target{}, Preferences: []Preference{}}
