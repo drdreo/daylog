@@ -102,6 +102,11 @@ Dry runs return `preview` actions without changing candidates, receipts, saved p
 
 Reports already in error from the removed project gate still need `daylog queue retry CANDIDATE` to request fresh evaluation; removing the gate does not silently reset exhausted retries or replay previously held/skipped reports.
 
+For agent recovery, keep the harness's actual `DAYLOG_SOURCE` (no `--source` override):
+
+- `daylog select-model MODEL` changes only `runner.model`. It checks the configured Pi executable's offline catalog for the exact provider and model ID; aliases, fuzzy matches and other providers do not qualify. It does not test inference.
+- `daylog queue retry-error CANDIDATE` queues one additional attempt for one failed report from that agent source, even after automatic attempts are exhausted. Processed reports, saved plans (including shadow), and previously requested agent retries are ineligible. `explain` shows `receipt.agent_retry_by`. The worker evaluates the retry alone under its normal budget; queueing does not run Pi, clear attempts, or replenish calls. Upgrade the CLI and worker together before using this command: older readers reject the optional receipt field.
+
 For old installations only, an existing `mode: shadow` configuration stays paused until `daylog setup --mode live`. Old persisted shadow decisions are **never auto-applied**; use `daylog queue retry CANDIDATE` to explicitly request fresh evaluation against current outcomes/pins/dismissals. A crashed live plan resumes its saved operations without another model call. Stale targets or a policy change stop the affected plan and make its reports explicitly retryable without blocking unrelated reports. The plan and already-applied operations are retained, including writes recovered from an append-before-ack crash.
 
 ## Optional fallback capture and recovery

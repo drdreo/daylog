@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"github.com/drdreo/daylog/internal/durable"
 	"github.com/drdreo/daylog/internal/store"
@@ -78,7 +79,52 @@ func Save(c Config) error {
 		return err
 	}
 	p, _ := Path()
+	unlock, err := durable.Lock(p+".lock", true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return durable.JSON(p, c)
+}
+
+// SelectModel preserves even legacy or omitted settings, and checks the catalog
+// under the same lock as config writers so the provider cannot change mid-check.
+func SelectModel(model string, check func(Runner) error) error {
+	p, err := Path()
+	if err != nil {
+		return err
+	}
+	unlock, err := durable.Lock(p+".lock", false)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, err := Load()
+	if err != nil {
+		return err
+	}
+	if c.Runner.Binary == "" {
+		return fmt.Errorf("no configured Pi executable")
+	}
+	var fields, runner map[string]json.RawMessage
+	if err := durable.Read(p, &fields); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(fields["runner"], &runner); err != nil {
+		return err
+	}
+	if err := check(c.Runner); err != nil {
+		return err
+	}
+	runner["model"], err = json.Marshal(model)
+	if err != nil {
+		return err
+	}
+	fields["runner"], err = json.Marshal(runner)
+	if err != nil {
+		return err
+	}
+	return durable.JSON(p, fields)
 }
 func (c Config) Validate() error {
 	if c.Version != Version {

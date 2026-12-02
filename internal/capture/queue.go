@@ -50,6 +50,7 @@ type Evidence struct {
 	CapturedAt string `json:"captured_at"`
 }
 type Receipt struct {
+	AgentRetryBy  string   `json:"agent_retry_by,omitempty"`
 	Version       int      `json:"version"`
 	CandidateID   string   `json:"candidate_id"`
 	Status        string   `json:"status"`

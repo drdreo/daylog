@@ -108,6 +108,7 @@ func init() {
 	}}
 	retry.Flags().StringVar(&source, "source", "", "human source override")
 	queue.AddCommand(retry)
+	registerRecovery(queue)
 	rootCmd.AddCommand(queue)
 	explain := &cobra.Command{Use: "explain <candidate-or-entry>", Short: "Inspect captured input, processing receipt, saved plan, or entry history", Long: `Inspect existing records without retrying or applying a plan.
 For a candidate, captured_at is intake time and occurred_at is the reported

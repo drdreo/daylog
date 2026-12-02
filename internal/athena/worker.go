@@ -118,6 +118,11 @@ func (w *Worker) Once(ctx context.Context, dryRun bool) (Result, error) {
 				}
 				r.Status = "pending"
 				r.Reason = "reclaimed interrupted worker"
+				if r.AgentRetryBy != "" {
+					r.Status = "error"
+					r.PlanID = ""
+					r.Reason = "scoped retry interrupted before a plan was saved"
+				}
 				if err := w.Queue.SaveReceipt(*r); err != nil {
 					return res, err
 				}
@@ -134,7 +139,7 @@ func (w *Worker) Once(ctx context.Context, dryRun bool) (Result, error) {
 	for _, it := range items {
 		r := it.Receipt
 		eligible := r.Status == "pending"
-		if r.Status == "error" && r.PlanID == "" && r.Attempts < w.Config.Runner.MaxAttempts {
+		if r.Status == "error" && r.AgentRetryBy == "" && r.PlanID == "" && r.Attempts < w.Config.Runner.MaxAttempts {
 			at, _ := time.Parse(time.RFC3339Nano, r.NextAttemptAt)
 			eligible = !now.Before(at)
 		}
@@ -142,6 +147,11 @@ func (w *Worker) Once(ctx context.Context, dryRun bool) (Result, error) {
 			continue
 		}
 		k := editorialGroup(it.Candidate)
+		// A scoped retry is not a new episode arrival. Evaluate it alone;
+		// never reopen processed holds/skips on the strength of a retry.
+		if r.AgentRetryBy != "" {
+			k = "retry:" + it.Candidate.ID
+		}
 		if len(groups[k]) == 0 {
 			order = append(order, k)
 		}

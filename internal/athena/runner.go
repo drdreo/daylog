@@ -70,18 +70,7 @@ func (r PiRunner) Run(parent context.Context, in Input) (Output, error) {
 	cmd.Dir = tmp
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Stdin = bytes.NewReader(b)
-	env := []string{}
-	for _, e := range os.Environ() {
-		k, _, _ := strings.Cut(e, "=")
-		if strings.HasPrefix(k, "DAYLOG_") || strings.HasPrefix(k, "PI_") || k == "PATH" {
-			continue
-		}
-		env = append(env, e)
-	}
-	cmd.Env = append(env, "PATH="+c.Path, "DAYLOG_INTERNAL=1", "DAYLOG_SOURCE=agent:daylog-athena", "PI_OFFLINE=1", "PI_TELEMETRY=0")
-	if c.AgentDir != "" {
-		cmd.Env = append(cmd.Env, "PI_CODING_AGENT_DIR="+c.AgentDir)
-	}
+	cmd.Env = runnerEnv(c)
 	stdout := &capBuffer{max: c.MaxOutputBytes}
 	stderr := &capBuffer{max: 8192}
 	cmd.Stdout = stdout
@@ -93,6 +82,22 @@ func (r PiRunner) Run(parent context.Context, in Input) (Output, error) {
 		return out, fmt.Errorf("Athena's configured model %s/%s is unavailable or failed: %w; run daylog doctor --check-model using your existing pi setup; reports remain queued (provider stderr withheld for privacy)", c.Provider, c.Model, err)
 	}
 	return ParseEvents(stdout.Bytes())
+}
+
+func runnerEnv(c config.Runner) []string {
+	env := []string{}
+	for _, e := range os.Environ() {
+		k, _, _ := strings.Cut(e, "=")
+		if strings.HasPrefix(k, "DAYLOG_") || strings.HasPrefix(k, "PI_") || k == "PATH" {
+			continue
+		}
+		env = append(env, e)
+	}
+	env = append(env, "PATH="+c.Path, "DAYLOG_INTERNAL=1", "DAYLOG_SOURCE=agent:daylog-athena", "PI_OFFLINE=1", "PI_TELEMETRY=0")
+	if c.AgentDir != "" {
+		env = append(env, "PI_CODING_AGENT_DIR="+c.AgentDir)
+	}
+	return env
 }
 
 // ParseEvents reads authoritative message_end events, never streaming deltas.

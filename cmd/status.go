@@ -94,6 +94,8 @@ func diagnosticFailure(r capture.Receipt, cfg config.Config, now time.Time) stri
 	switch {
 	case r.PlanID != "":
 		retry = "retained plan; inspect explain before an explicit human retry"
+	case r.AgentRetryBy != "":
+		retry = "scoped retry used by " + r.AgentRetryBy + "; inspect explain before an explicit human retry"
 	case r.Attempts >= cfg.Runner.MaxAttempts:
 		retry = "automatic retries exhausted; inspect explain before an explicit human retry"
 	default:
