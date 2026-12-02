@@ -46,7 +46,7 @@ type Config struct {
 }
 
 func Defaults() Config {
-	return Config{Version: Version, Mode: "live", GHPollSeconds: 300, Runner: Runner{Provider: "openai-codex", Model: "gpt-5.6-luna", TimeoutSeconds: 120, MaxInputBytes: 65536, MaxOutputBytes: 1048576, CallsPerRun: 2, CallsPerDay: 40, MaxAttempts: 3}, QuietSeconds: 60, MaxWaitSeconds: 300, BatchSize: 8, EvidenceRetentionDays: 14, CaptureScopes: []Scope{}}
+	return Config{Version: Version, Mode: "live", GHPollSeconds: 300, Runner: Runner{Provider: "openai-codex", Model: "gpt-6.2-astra", TimeoutSeconds: 120, MaxInputBytes: 65536, MaxOutputBytes: 1048576, CallsPerRun: 2, CallsPerDay: 40, MaxAttempts: 3}, QuietSeconds: 60, MaxWaitSeconds: 300, BatchSize: 8, EvidenceRetentionDays: 14, CaptureScopes: []Scope{}}
 }
 func Path() (string, error) { r, e := store.DataDir(); return filepath.Join(r, "config.json"), e }
 func Load() (Config, error) {

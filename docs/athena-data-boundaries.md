@@ -13,7 +13,7 @@ does **not** mean local inference.
 | Native transcript excerpts | Opt-in approved source directory **and** project scopes; supported bounded assistant-text claims only; no hidden reasoning/raw tool streams | Selected excerpts may accompany curation; directory approval is not a guarantee redaction finds all secrets | Imported text and paths cannot grant new scopes or tools |
 | Journal outcomes/editorial examples | Existing ledger and bounded `prefer` examples; not a general user profile | Bounded relevant outcomes/preferences can enter curation input | Human edits are protected; editorial examples do not authorize task adoption/completion |
 
-The production default is currently `openai-codex/gpt-5.6-luna`, but machine
+The production default is `openai-codex/gpt-6.2-astra`, but machine
 configuration can select a different provider/model. Inspect the invoked binary,
 configuration and saved receipt/model identity; do not assume a checkout or
 these docs describe a scheduler's installed binary. Existing Pi owns auth and

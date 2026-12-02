@@ -55,7 +55,7 @@ func TestReplayAfterAppendBeforeAck(t *testing.T) {
 	if e != nil || len(all) != 1 || f.calls != 1 {
 		t.Fatal(all, e, f.calls)
 	}
-	if all[0].Source != "agent:claude" || all[0].Provenance.Model != "openai-codex/gpt-5.6-luna" {
+	if all[0].Source != "agent:claude" || all[0].Provenance.Model != "openai-codex/gpt-6.2-astra" {
 		t.Fatal(all[0])
 	}
 	items, _ := w.Queue.List("processed")
