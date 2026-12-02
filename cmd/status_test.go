@@ -341,6 +341,8 @@ func TestDiagnosticFailureClassification(t *testing.T) {
 		{"required linked outcome context cannot fit: Athena input exceeds cap (1200 bytes, limit 1024); reports were not truncated", "local input failure (required linked context cannot fit)"},
 		{"required linked outcome context exceeds 64 outcomes; reports were not truncated", "local input failure (required linked context cannot fit)"},
 		{"Athena input exceeds cap", "local input failure (before model invocation)"},
+		{"Athena's configured model p/m is unavailable or failed: fork/exec /missing/pi: no such file or directory; run daylog doctor --check-model", "local Pi process launch failure"},
+		{"invalid pi JSON event: json: cannot unmarshal string", "Pi event parsing failure"},
 		{"invalid Athena decision JSON: synthetic error", "processing failure (not necessarily a provider failure)"},
 		{"candidate not accounted for", "processing failure (not necessarily a provider failure)"},
 		{"Athena's configured model synthetic/model is unavailable or failed: synthetic error", "runner/model failure (local execution or provider; provider cause not confirmed)"},

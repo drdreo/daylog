@@ -243,7 +243,14 @@ func (w *Worker) Once(ctx context.Context, dryRun bool) (Result, error) {
 			budget.Calls = 0
 		}
 		if budget.Calls >= w.Config.Runner.CallsPerDay {
-			return res, fmt.Errorf("daily model call limit reached; intake continues")
+			return res, errors.Join(runErr, fmt.Errorf("daily model call limit reached (%d/%d runner reservations for %s, not confirmed provider calls); intake continues", budget.Calls, w.Config.Runner.CallsPerDay, budget.Date))
+		}
+		// A missing local Pi is a machine problem, not an attempt on every
+		// report in the queue. Do not claim receipts or reserve an invocation.
+		if runner, ok := w.Runner.(interface{ CheckExecutable() error }); ok {
+			if err := runner.CheckExecutable(); err != nil {
+				return res, errors.Join(runErr, err)
+			}
 		}
 		claimID := ""
 		if !dryRun {

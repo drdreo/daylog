@@ -140,6 +140,33 @@ func TestSuccessfulInvocationsObeyRunAndDailyLimits(t *testing.T) {
 	}
 }
 
+func TestMissingPiDoesNotSpendScopedRetryOrReserveBudget(t *testing.T) {
+	w, working, c := fixture(t, "live")
+	r := capture.Receipt{Version: Version, CandidateID: c.ID, AgentRetryBy: c.Source, Status: "pending", Attempts: w.Config.Runner.MaxAttempts, UpdatedAt: c.CapturedAt}
+	if err := w.Queue.SaveReceipt(r); err != nil {
+		t.Fatal(err)
+	}
+	cfg := w.Config.Runner
+	cfg.Binary = filepath.Join(t.TempDir(), "missing-pi")
+	w.Runner = PiRunner{Config: cfg}
+	res, err := w.Once(context.Background(), false)
+	if err == nil || !strings.Contains(err.Error(), "cannot be launched") || res.Calls != 0 {
+		t.Fatal(res, err)
+	}
+	pending, err := w.Queue.List("pending")
+	if err != nil || len(pending) != 1 || pending[0].Receipt.Attempts != r.Attempts || pending[0].Receipt.PlanID != "" || pending[0].Receipt.AgentRetryBy != c.Source {
+		t.Fatal(pending, err)
+	}
+	if _, err := os.Stat(filepath.Join(w.Queue.Root, "budget.json")); !os.IsNotExist(err) {
+		t.Fatal("local launch preflight created budget", err)
+	}
+	w.Runner = working
+	res, err = w.Once(context.Background(), false)
+	if err != nil || working.calls != 1 || res.Events != 1 {
+		t.Fatal("pending retry did not recover", res, err)
+	}
+}
+
 func TestAttemptedRunnerFailureConsumesAllowance(t *testing.T) {
 	w, f, c := fixture(t, "live")
 	w.Config.Runner.CallsPerRun = 1

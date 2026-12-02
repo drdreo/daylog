@@ -41,11 +41,24 @@ func (b *capBuffer) Write(p []byte) (int, error) {
 func Args(c config.Runner) []string {
 	return []string{"--print", "--mode", "json", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-approve", "--offline", "--provider", c.Provider, "--model", c.Model, "--thinking", "low", "--system-prompt", Policy, "--append-system-prompt", ""}
 }
+
+// CheckExecutable detects a broken local installation without starting Pi.
+// A later exec can still fail after reservation; that slot is not refunded.
+func (r PiRunner) CheckExecutable() error {
+	if !filepath.IsAbs(r.Config.Binary) {
+		return fmt.Errorf("Athena unavailable: configure an absolute runner.binary; reports remain queued")
+	}
+	if _, err := exec.LookPath(r.Config.Binary); err != nil {
+		return fmt.Errorf("Athena unavailable: configured Pi executable for %s/%s cannot be launched: %w; run daylog doctor --check-model; reports remain queued", r.Config.Provider, r.Config.Model, err)
+	}
+	return nil
+}
+
 func (r PiRunner) Run(parent context.Context, in Input) (Output, error) {
 	var out Output
 	c := r.Config
-	if c.Binary == "" || !filepath.IsAbs(c.Binary) {
-		return out, fmt.Errorf("Athena unavailable: select your installed pi with daylog setup --pi /absolute/path/to/pi; reports remain queued")
+	if err := r.CheckExecutable(); err != nil {
+		return out, err
 	}
 	b, err := json.Marshal(in)
 	if err != nil {

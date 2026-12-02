@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"github.com/drdreo/daylog/internal/athena"
 	"github.com/drdreo/daylog/internal/capture"
@@ -10,7 +9,6 @@ import (
 	"github.com/drdreo/daylog/internal/store"
 	"github.com/spf13/cobra"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -103,7 +101,7 @@ func diagnosticFailure(r capture.Receipt, cfg config.Config, now time.Time) stri
 			retry = "backoff until " + r.NextAttemptAt
 		}
 	}
-	return fmt.Sprintf("%s; attempts %d/%d; %s; recorded reason: %s", failureClass(r.Reason), r.Attempts, cfg.Runner.MaxAttempts, retry, capture.Redact(r.Reason, 1024))
+	return fmt.Sprintf("%s; receipt attempts %d/%d (not provider calls); %s; recorded reason: %s", failureClass(r.Reason), r.Attempts, cfg.Runner.MaxAttempts, retry, capture.Redact(r.Reason, 1024))
 }
 
 func failureClass(reason string) string {
@@ -116,6 +114,10 @@ func failureClass(reason string) string {
 		return "local input failure (required linked context cannot fit)"
 	case reason == "Athena input exceeds cap", reason == "reports from the daylog data directory cannot be curated", reason == "related outcome context exceeds cap; narrow task linkage":
 		return "local input failure (before model invocation)"
+	case strings.HasPrefix(reason, "invalid pi JSON event:"), strings.HasPrefix(reason, "invalid pi assistant content:"):
+		return "Pi event parsing failure"
+	case strings.HasPrefix(reason, "Athena's configured model ") && strings.Contains(reason, " is unavailable or failed: fork/exec "):
+		return "local Pi process launch failure"
 	case strings.HasPrefix(reason, "Athena unavailable:"):
 		return "local runner setup failure"
 	case strings.HasPrefix(reason, "Athena's configured model "), strings.HasPrefix(reason, "pi timeout/cancellation:"):
@@ -151,7 +153,7 @@ func diagnoseQueue(q *capture.Spool, cfg config.Config, items []capture.Item, no
 	if cfg.Mode == "shadow" {
 		issues = append(issues, "processing paused by legacy shadow configuration; capture is not publication")
 	}
-	var exhausted, retained, aging, redacted, missingEvidence int
+	var exhausted, retained, scopedFailed, aging, redacted, missingEvidence int
 	classes := map[string]int{}
 	for _, it := range items {
 		r := it.Receipt
@@ -159,6 +161,8 @@ func diagnoseQueue(q *capture.Spool, cfg config.Config, items []capture.Item, no
 			classes[failureClass(r.Reason)]++
 			if r.PlanID != "" {
 				retained++
+			} else if r.AgentRetryBy != "" {
+				scopedFailed++
 			} else if r.Attempts >= cfg.Runner.MaxAttempts {
 				exhausted++
 			}
@@ -194,15 +198,20 @@ func diagnoseQueue(q *capture.Spool, cfg config.Config, items []capture.Item, no
 		"local input failure (required linked context cannot fit)",
 		"local input failure (before model invocation)",
 		"local runner setup failure",
+		"local Pi process launch failure",
+		"Pi event parsing failure",
 		"runner/model failure (local execution or provider; provider cause not confirmed)",
 		"processing failure (not necessarily a provider failure)",
 	} {
 		if n := classes[class]; n > 0 {
-			issues = append(issues, fmt.Sprintf("%d report(s): %s; inspect status failures and explain", n, class))
+			issues = append(issues, fmt.Sprintf("%d report(s): %s; recorded receipt reason, not a current probe; inspect status failures and explain", n, class))
 		}
 	}
 	if exhausted > 0 {
 		issues = append(issues, fmt.Sprintf("%d report(s): automatic retries exhausted; no automatic reset or replay", exhausted))
+	}
+	if scopedFailed > 0 {
+		issues = append(issues, fmt.Sprintf("%d scoped retry request(s) ended in error; no further automatic attempts", scopedFailed))
 	}
 	if retained > 0 {
 		issues = append(issues, fmt.Sprintf("%d failed report(s) retain a saved plan; automatic fresh evaluation is blocked, inspect explain", retained))
@@ -224,7 +233,7 @@ func diagnoseQueue(q *capture.Spool, cfg config.Config, items []capture.Item, no
 	} else if budget.Version != athena.Version {
 		issues = append(issues, "unsupported local call budget version; processing is blocked before provider invocation")
 	} else if budget.Date == now.Format("2006-01-02") && budget.Calls >= cfg.Runner.CallsPerDay {
-		issues = append(issues, fmt.Sprintf("daily model call budget exhausted (%d/%d, %s); includes dry runs, not a provider failure; intake continues", budget.Calls, cfg.Runner.CallsPerDay, budget.Date))
+		issues = append(issues, fmt.Sprintf("daily model call budget exhausted (%d/%d, %s); durable runner reservations (including dry runs), not confirmed provider calls; intake continues", budget.Calls, cfg.Runner.CallsPerDay, budget.Date))
 	}
 	paths, err := filepath.Glob(filepath.Join(q.Root, "plans", "*.json"))
 	if err != nil {
@@ -295,25 +304,19 @@ summaries and explain CANDIDATE for receipt and saved-plan details.`, Args: cobr
 			return e
 		}
 		issues = append(issues, queueIssues...)
-		if cfg.Runner.Binary == "" {
-			issues = append(issues, "local runner setup: runner.binary not configured; this is not a provider failure")
-		} else if _, e := os.Stat(cfg.Runner.Binary); e != nil {
-			issues = append(issues, "local runner setup: runner binary missing; this is not a provider failure")
+		runnerErr := (athena.PiRunner{Config: cfg.Runner}).CheckExecutable()
+		if runnerErr != nil {
+			issues = append(issues, "local runner setup: "+runnerErr.Error())
 		}
 		if _, e := os.Stat(filepath.Join(cfg.Runner.AgentDir, "auth.json")); e != nil {
 			issues = append(issues, "pi auth.json absent; provider may require login")
 		}
-		if deep && cfg.Runner.Binary != "" {
-			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
-			defer cancel()
-			args := []string{"--offline", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--no-themes", "--no-approve", "--list-models", cfg.Runner.Model}
-			p := exec.CommandContext(ctx, cfg.Runner.Binary, append(append([]string{}, cfg.Runner.Arguments...), args...)...)
-			p.Env = append(os.Environ(), "PATH="+cfg.Runner.Path, "PI_CODING_AGENT_DIR="+cfg.Runner.AgentDir, "DAYLOG_INTERNAL=1")
-			b, e := p.Output()
-			if e != nil || !strings.Contains(string(b), cfg.Runner.Model) {
-				issues = append(issues, "Athena's configured model was not found in the existing pi catalog; reports remain queued")
+		if deep && runnerErr == nil {
+			if err := athena.CheckModel(cmd.Context(), cfg.Runner, cfg.Runner.Model); err != nil {
+				issues = append(issues, err.Error())
+			} else {
+				h["model_catalog"] = fmt.Sprintf("%s/%s listed; inference not tested", cfg.Runner.Provider, cfg.Runner.Model)
 			}
-			h["model_catalog"] = string(b)
 		}
 		h["issues"] = issues
 		if e := printJSON(cmd, h); e != nil {

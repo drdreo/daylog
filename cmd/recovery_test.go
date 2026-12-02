@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,28 @@ printf '%s\n' 'provider model context max-out thinking images' 'openai-codex new
 	original["runner"].(map[string]any)["model"] = "newmodel"
 	if err := durable.Read(path, &after); err != nil || !reflect.DeepEqual(original, after) {
 		t.Fatal(after, err)
+	}
+}
+
+func TestDoctorRejectsFuzzyCatalogMatch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fake Pi launcher")
+	}
+	home, _, cfg := diagnosticFixture(t)
+	cfg.Runner.Binary = "/bin/sh"
+	script := filepath.Join(home, "catalog-only")
+	cfg.Runner.Arguments = []string{script}
+	if err := os.WriteFile(script, []byte(`test "$8" = --list-models || exit 1
+printf '%s\n' 'provider model context max-out thinking images' "other $9 1K 1K no no" "openai-codex $9-preview 1K 1K yes no"
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runCLI(t, home, "agent:pi", "doctor", "--check-model")
+	if err == nil || !strings.Contains(out, "not listed by configured Pi") {
+		t.Fatal(out, err)
 	}
 }
 
