@@ -22,6 +22,8 @@ func TestPiRetryUsesTerminalAssistantOutcome(t *testing.T) {
 		ok           bool
 	}{
 		{"success", good + end, true},
+		{"user-text-before-assistant", `{"type":"message_end","message":{"role":"user","content":"report"}}` + "\n" + good + end, true},
+		{"invalid-assistant-content", `{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":"report"}}` + "\n" + end, false},
 		{"recovered", failed + end + retry + good + end, true},
 		{"recovered-twice", failed + end + retry + failed + end + retry + good + end, true},
 		{"final-error", good + end + retry + failed + end, false},

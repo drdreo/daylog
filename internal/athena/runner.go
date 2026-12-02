@@ -106,12 +106,9 @@ func ParseEvents(b []byte) (Output, error) {
 		var e struct {
 			Type    string `json:"type"`
 			Message struct {
-				Role       string `json:"role"`
-				StopReason string `json:"stopReason"`
-				Content    []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"content"`
+				Role       string          `json:"role"`
+				StopReason string          `json:"stopReason"`
+				Content    json.RawMessage `json:"content"`
 			} `json:"message"`
 		}
 		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
@@ -128,7 +125,14 @@ func ParseEvents(b []byte) (Output, error) {
 		if e.Type == "message_end" && e.Message.Role == "assistant" {
 			stopReason, ended = e.Message.StopReason, false
 			var text strings.Builder
-			for _, part := range e.Message.Content {
+			var content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			}
+			if err := json.Unmarshal(e.Message.Content, &content); err != nil {
+				return out, fmt.Errorf("invalid pi assistant content: %w", err)
+			}
+			for _, part := range content {
 				if part.Type == "toolCall" {
 					return out, fmt.Errorf("Athena model tool call rejected")
 				}
