@@ -169,7 +169,17 @@ daylog explain ENTRY_OR_CANDIDATE
 daylog repair-tail YYYY-MM-DD --confirm
 ```
 
-`recall` returns bounded project work evidence: separate current narrative `entries`
+To group **new explicit agent reports** independently of their repository, use a report label:
+
+```sh
+# In the reporting agent's normal DAYLOG_SOURCE environment:
+daylog add --project-label cli-chat --type work "Tested cancellation in the chat CLI."
+daylog recall --project-label cli-chat --limit 3
+```
+
+A label is local report metadata (1–63 lowercase ASCII letters, digits or hyphens; start with a letter or digit). It needs no registry and does not change source, repository, transcript approval, editorial authority, or earlier reports. Label lookup returns only exact matches, across repositories, including reports without a repository. JSON `reports` contains candidate/receipt pairs, newest occurrence first (ID breaks ties); `report_matches` counts matches before the limit. This mode does not read the ledger or verify publication. The 1–5 limit and 48 KiB response cap still apply. Use either `--project-label` or `--project`, never both. Before recording labels, update the CLI and worker together: older candidate readers reject the optional `project_label` field.
+
+`recall --project` returns bounded project work evidence: separate current narrative `entries`
 and private candidate/receipt `reports`, including unpublished and processed inputs.
 The required `--project HOST/OWNER/REPO` matches the captured
 `context.repository.{host,path}` exactly and case-sensitively, never cwd, worktree,

@@ -11,6 +11,7 @@ import (
 	"github.com/drdreo/daylog/internal/store"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -20,7 +21,17 @@ import (
 const Version = 2
 const MaxReportBytes = 16384
 
+var projectLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+func ValidateProjectLabel(label string) error {
+	if !projectLabel.MatchString(label) {
+		return fmt.Errorf("project label must be 1..63 lowercase ASCII letters, digits or hyphens, beginning with a letter or digit")
+	}
+	return nil
+}
+
 type Candidate struct {
+	ProjectLabel   string        `json:"project_label,omitempty"`
 	Version        int           `json:"version"`
 	ID             string        `json:"id"`
 	Source         string        `json:"source"`
@@ -114,6 +125,14 @@ func (c Candidate) Validate() error {
 	if c.Origin != "report" && c.Origin != "hook" && c.Origin != "recovery" {
 		return fmt.Errorf("unsupported origin")
 	}
+	if c.ProjectLabel != "" {
+		if c.Origin != "report" {
+			return fmt.Errorf("project label applies only to explicit reports")
+		}
+		if err := ValidateProjectLabel(c.ProjectLabel); err != nil {
+			return err
+		}
+	}
 	if c.Completeness != "claim" && c.Completeness != "partial" && c.Completeness != "complete" {
 		return fmt.Errorf("invalid completeness")
 	}
@@ -180,7 +199,7 @@ func (s *Spool) Enqueue(c Candidate) (Candidate, error) {
 		if err := existing.Validate(); err != nil {
 			return Candidate{}, err
 		}
-		if existing.Text != c.Text || existing.Kind != c.Kind || JSONHash(existing.Refs) != JSONHash(c.Refs) {
+		if existing.ProjectLabel != c.ProjectLabel || existing.Text != c.Text || existing.Kind != c.Kind || JSONHash(existing.Refs) != JSONHash(c.Refs) {
 			return Candidate{}, fmt.Errorf("idempotency identity reused for different content")
 		}
 		return existing, nil
@@ -238,10 +257,17 @@ func (s *Spool) ListProject(repo event.Repository) ([]Item, error) {
 	if repo.Host == "" || repo.Path == "" {
 		return nil, fmt.Errorf("explicit repository host and path required")
 	}
-	return s.list("", &repo)
+	return s.list("", func(c Candidate) bool { return c.Context.Repository == repo })
 }
 
-func (s *Spool) list(status string, repo *event.Repository) ([]Item, error) {
+func (s *Spool) ListProjectLabel(label string) ([]Item, error) {
+	if err := ValidateProjectLabel(label); err != nil {
+		return nil, err
+	}
+	return s.list("", func(c Candidate) bool { return c.ProjectLabel == label })
+}
+
+func (s *Spool) list(status string, matches func(Candidate) bool) ([]Item, error) {
 	if status != "" && status != "pending" && status != "processing" && status != "processed" && status != "error" {
 		return nil, fmt.Errorf("invalid queue status")
 	}
@@ -266,7 +292,7 @@ func (s *Spool) list(status string, repo *event.Repository) ([]Item, error) {
 		if !SafeID(c.ID) || filepath.Base(p) != c.ID+".json" {
 			return nil, fmt.Errorf("candidate filename mismatch")
 		}
-		if repo != nil && c.Context.Repository != *repo {
+		if matches != nil && !matches(c) {
 			continue
 		}
 		r := Receipt{Version: Version, CandidateID: c.ID, Status: "pending", UpdatedAt: c.CapturedAt, AppliedEvents: []string{}}

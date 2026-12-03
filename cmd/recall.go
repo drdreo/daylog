@@ -214,6 +214,36 @@ func readProjectRecall(repo event.Repository, limit int) (projectRecall, error) 
 	return result, nil
 }
 
+// A report label makes no assertion about journal entries or their publication.
+type labelRecall struct {
+	Version       int            `json:"version"`
+	ProjectLabel  string         `json:"project_label"`
+	ObservedAt    string         `json:"observed_at"`
+	ReportMatches int            `json:"report_matches"`
+	Reports       []capture.Item `json:"reports"`
+}
+
+func readLabelRecall(label string, limit int) (labelRecall, error) {
+	var result labelRecall
+	if err := capture.ValidateProjectLabel(label); err != nil {
+		return result, err
+	}
+	root, err := store.DataDir()
+	if err != nil || store.ValidateExisting(root) != nil {
+		return result, fmt.Errorf("label recall store unavailable; evidence withheld")
+	}
+	q := capture.Spool{Root: filepath.Join(root, "capture")}
+	items, err := q.ListProjectLabel(label)
+	if err != nil {
+		return result, fmt.Errorf("label recall queue read failed; evidence withheld")
+	}
+	sort.Slice(items, func(i, j int) bool {
+		a, b := items[i].Candidate, items[j].Candidate
+		return recallNewer(a.OccurredAt, a.ID, b.OccurredAt, b.ID)
+	})
+	return labelRecall{Version: 1, ProjectLabel: label, ObservedAt: time.Now().Format(time.RFC3339Nano), ReportMatches: len(items), Reports: items[:min(limit, len(items))]}, nil
+}
+
 func recallNewer(a, aid, b, bid string) bool {
 	at, _ := time.Parse(time.RFC3339Nano, a)
 	bt, _ := time.Parse(time.RFC3339Nano, b)
@@ -224,15 +254,17 @@ func recallNewer(a, aid, b, bid string) bool {
 }
 
 func init() {
-	var projects []string
+	var projects, labels []string
 	var limit int
 	c := &cobra.Command{
-		Use:   "recall --project HOST/OWNER/REPO [--limit 5]",
+		Use:   "recall (--project HOST/OWNER/REPO | --project-label LABEL) [--limit 5]",
 		Short: "Read bounded project journal and report evidence as JSON",
 		Long: `Read current narrative entries (including dismissed/merged identities) and
 private candidate/receipt metadata for exactly context.repository.host/path.
---project is mandatory, case-sensitive, and never inferred from cwd or refs.
-Missing repository identities are excluded; there is no path or all-project fallback.
+Repository recall excludes missing repository identities and never falls back to paths.
+Alternatively, --project-label reads explicitly labeled reports and receipts across
+repositories, including reports without a repository. It does not read journal entries
+or establish publication. Choose one selector; neither is inferred from cwd or refs.
 JSON only; limit is 1..5 per collection (default 5), with a 48 KiB total output cap.
 Orders are reported occurrence/display time descending, then ID ascending, not
 current truth or publication authority. Reports include all processing states;
@@ -243,22 +275,28 @@ Store paths containing glob metacharacters are unsupported and fail closed.
 Mixed-repository-identity history affecting this project also fails closed.
 No native excerpts,
 plans, transcripts, curation, initialization, network, or snapshot reads.
-The existing ledger and candidate index are read locally before native filtering;
+Both modes read the local candidate index; only repository recall reads the ledger;
 limits bound returned evidence, not disk scans. Reads are not an atomic snapshot.
 Any read/size failure withholds all evidence; empty success is not absent work.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(projects) != 1 {
-				return fmt.Errorf("exactly one explicit --project is required")
-			}
-			repo, err := recallProject(projects[0])
-			if err != nil {
-				return err
+			if len(projects)+len(labels) != 1 {
+				return fmt.Errorf("exactly one explicit --project or --project-label is required")
 			}
 			if limit < 1 || limit > 5 {
 				return fmt.Errorf("--limit must be 1..5 per collection")
 			}
-			result, err := readProjectRecall(repo, limit)
+			var result any
+			var err error
+			if len(labels) == 1 {
+				result, err = readLabelRecall(labels[0], limit)
+			} else {
+				repo, e := recallProject(projects[0])
+				if e != nil {
+					return e
+				}
+				result, err = readProjectRecall(repo, limit)
+			}
 			if err != nil {
 				return err
 			}
@@ -273,7 +311,8 @@ Any read/size failure withholds all evidence; empty success is not absent work.`
 			return err
 		},
 	}
-	c.Flags().StringArrayVar(&projects, "project", nil, "exact captured repository identity HOST/OWNER/REPO (exactly one required)")
+	c.Flags().StringArrayVar(&projects, "project", nil, "exact captured repository identity HOST/OWNER/REPO")
+	c.Flags().StringArrayVar(&labels, "project-label", nil, "exact explicit report label (reports and receipts only)")
 	c.Flags().IntVar(&limit, "limit", 5, "maximum records per collection, 1..5")
 	rootCmd.AddCommand(c)
 }

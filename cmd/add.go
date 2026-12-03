@@ -14,7 +14,7 @@ import (
 
 func init() {
 	var typ, source, key string
-	var refs []string
+	var refs, labels []string
 	c := &cobra.Command{Use: `add "report or note"`, Short: "Queue agent reports; directly log human notes and explicit todo proposals", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if os.Getenv("DAYLOG_INTERNAL") == "1" {
 			return fmt.Errorf("internal Athena capture excluded")
@@ -25,6 +25,16 @@ func init() {
 		}
 		if err := event.ValidateAddType(typ); err != nil {
 			return err
+		}
+		var label string
+		if len(labels) != 0 {
+			if len(labels) != 1 || event.Human(s) || !event.Narrative(typ) {
+				return fmt.Errorf("--project-label accepts one label on an agent narrative report only")
+			}
+			label = labels[0]
+			if err := capture.ValidateProjectLabel(label); err != nil {
+				return err
+			}
 		}
 		ctx := captureCtx()
 		root, err := store.DataDir()
@@ -49,7 +59,7 @@ func init() {
 			if e != nil {
 				return e
 			}
-			c, e := q.Enqueue(capture.Candidate{Version: capture.Version, Source: s, Kind: typ, Text: text, Refs: norm, CapturedAt: now.Format(time.RFC3339Nano), OccurredAt: now.Format(time.RFC3339Nano), TimeBasis: "report", Context: ctx, Origin: "report", IdempotencyKey: key, Completeness: "claim", Terminal: "unknown", Evidence: []string{}})
+			c, e := q.Enqueue(capture.Candidate{Version: capture.Version, Source: s, Kind: typ, Text: text, ProjectLabel: label, Refs: norm, CapturedAt: now.Format(time.RFC3339Nano), OccurredAt: now.Format(time.RFC3339Nano), TimeBasis: "report", Context: ctx, Origin: "report", IdempotencyKey: key, Completeness: "claim", Terminal: "unknown", Evidence: []string{}})
 			if e != nil {
 				return e
 			}
@@ -79,5 +89,6 @@ func init() {
 	c.Flags().StringArrayVarP(&refs, "ref", "r", nil, "typed ref, HTTPS GitHub issue URL, or #N for a PR in a repository; repeatable")
 	c.Flags().StringVar(&source, "source", "", "source override (default DAYLOG_SOURCE, then human:cli)")
 	c.Flags().StringVar(&key, "idempotency-key", "", "stable caller request key; reuse requires identical content")
+	c.Flags().StringArrayVar(&labels, "project-label", nil, "optional explicit project label for this agent report; not a repository or capture scope")
 	rootCmd.AddCommand(c)
 }

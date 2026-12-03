@@ -174,12 +174,8 @@ func ReadAllExisting() ([]event.Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	var manifest Manifest
-	if err := durable.Read(filepath.Join(root, "store.json"), &manifest); err != nil {
+	if err := ValidateExisting(root); err != nil {
 		return nil, err
-	}
-	if manifest.Version != Version || manifest.Protocol != "local-append-once-v2" {
-		return nil, fmt.Errorf("unsupported store version/protocol; choose a fresh DAYLOG_DIR")
 	}
 	unlock, err := durable.Lock(filepath.Join(root, "store.lock"), true)
 	if err != nil {
@@ -187,6 +183,18 @@ func ReadAllExisting() ([]event.Event, error) {
 	}
 	defer unlock()
 	return readAll()
+}
+
+// ValidateExisting checks a store marker without opening or creating any files for writing.
+func ValidateExisting(root string) error {
+	var manifest Manifest
+	if err := durable.Read(filepath.Join(root, "store.json"), &manifest); err != nil {
+		return err
+	}
+	if manifest.Version != Version || manifest.Protocol != "local-append-once-v2" {
+		return fmt.Errorf("unsupported store version/protocol; choose a fresh DAYLOG_DIR")
+	}
+	return nil
 }
 
 func ReadDay(day time.Time) ([]event.Event, error) {
